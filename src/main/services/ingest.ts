@@ -34,11 +34,11 @@ type WorkerMessage =
 export function ingestDocument(docId: number, workerPath: string, absPdfPath: string): Promise<boolean> {
   return new Promise((resolve) => {
     const worker = new Worker(workerPath, { workerData: { pdfPath: absPdfPath } })
-    let failed = false
+    let settled = false
 
     const fail = (message: string) => {
-      if (failed) return
-      failed = true
+      if (settled) return
+      settled = true
       db.prepare('INSERT INTO ingestionerror (document_id, message, created_at) VALUES (?, ?, ?)').run(
         docId,
         message,
@@ -49,6 +49,7 @@ export function ingestDocument(docId: number, workerPath: string, absPdfPath: st
     }
 
     worker.on('message', (msg: WorkerMessage) => {
+      if (settled) return
       try {
         if (msg.kind === 'meta') {
           db.prepare('UPDATE document SET title = ?, authors = ? WHERE id = ?').run(msg.title, msg.authors, docId)
@@ -73,6 +74,7 @@ export function ingestDocument(docId: number, workerPath: string, absPdfPath: st
         } else if (msg.kind === 'done') {
           const count = (db.prepare('SELECT COUNT(*) AS n FROM page WHERE document_id = ?').get(docId) as { n: number }).n
           db.prepare('UPDATE document SET page_count = ? WHERE id = ?').run(count, docId)
+          settled = true
           void worker.terminate()
           resolve(true)
         } else if (msg.kind === 'error') {
@@ -84,7 +86,7 @@ export function ingestDocument(docId: number, workerPath: string, absPdfPath: st
     })
     worker.on('error', (err: Error) => fail(err.message || 'worker error'))
     worker.on('exit', (code) => {
-      if (code !== 0 && !failed) fail(`ingest worker exited with code ${code}`)
+      if (!settled) fail(`ingest worker exited before completing (code ${code})`)
     })
   })
 }
