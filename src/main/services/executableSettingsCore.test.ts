@@ -384,3 +384,31 @@ describe('OpenAI-compatible profile settings', () => {
     expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).not.toHaveProperty('backgroundAiChoice')
   })
 })
+
+describe('read aloud settings', () => {
+  it('defaults to disabled and persists changes without disturbing other settings', () => {
+    const settingsPath = join(tempDirectory(), 'settings.json')
+    const first = store(settingsPath)
+    expect(first.ttsSettings()).toEqual({ enabled: false, voice: 'af_heart', speed: 1 })
+
+    first.setBackgroundChoice({ provider: 'claude', model: 'haiku', effort: '' })
+    expect(first.setTtsSettings({ enabled: true, voice: 'bm_george', speed: 1.25 }))
+      .toEqual({ enabled: true, voice: 'bm_george', speed: 1.25 })
+    first.setBackgroundChoice(null) // an unrelated save must not drop the tts key
+
+    const reloaded = store(settingsPath)
+    expect(reloaded.ttsSettings()).toEqual({ enabled: true, voice: 'bm_george', speed: 1.25 })
+    expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toEqual({
+      tts: { enabled: true, voice: 'bm_george', speed: 1.25 },
+    })
+  })
+
+  it('falls back to defaults for invalid stored values', () => {
+    const settingsPath = join(tempDirectory(), 'settings.json')
+    writeFileSync(settingsPath, JSON.stringify({ tts: { enabled: 'yes', voice: 'robot', speed: 40 } }))
+    expect(store(settingsPath).ttsSettings()).toEqual({ enabled: false, voice: 'af_heart', speed: 2 })
+
+    writeFileSync(settingsPath, JSON.stringify({ tts: 'on' }))
+    expect(store(settingsPath).ttsSettings()).toEqual({ enabled: false, voice: 'af_heart', speed: 1 })
+  })
+})

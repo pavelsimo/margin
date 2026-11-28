@@ -162,6 +162,57 @@ export interface IngestUpdate {
   error?: string
 }
 
+export interface TtsSettings {
+  enabled: boolean
+  voice: string
+  speed: number
+}
+
+export interface TtsVoice {
+  id: string
+  label: string
+  group: string
+}
+
+export interface TtsStatus {
+  installed: boolean
+  downloading: boolean
+  modelBytes: number
+  settings: TtsSettings
+  voices: TtsVoice[]
+}
+
+export interface TtsDownloadProgress {
+  phase: 'downloading' | 'verifying' | 'done' | 'failed' | 'cancelled'
+  receivedBytes: number
+  totalBytes: number
+  error?: string
+}
+
+// One word of a page's text layer in reading order, bbox as 0-1 page fractions.
+export interface PageWord {
+  text: string
+  line: number // index of the text line on the page
+  bbox: [number, number, number, number]
+}
+
+export interface TtsSpeakRequest {
+  requestId: string
+  text: string
+}
+
+// One synthesized sentence of mono PCM, delivered in order. text is the sentence
+// as it appears in the request, so the renderer can highlight it while it plays.
+export interface TtsChunk {
+  requestId: string
+  index: number
+  text: string
+  sampleRate: number
+  pcm: Float32Array
+}
+
+export type TtsSpeakResult = { status: 'completed' | 'stopped' }
+
 export type AppCommand =
   | 'minimize'
   | 'toggle-maximize'
@@ -201,6 +252,7 @@ export interface IpcApi {
     pageNumber: number
     bbox: [number, number, number, number] // normalized 0-1 fractions
   }) => string | null // PNG data URL, null when unavailable
+  'page:words': (req: { docId: number; number: number }) => PageWord[]
   'chat:list': () => ChatThreadSummary[]
   'chat:history': (req: { docId: number; threadId: number }) => UiMessage[]
   'chat:send': (req: ChatSendRequest) => ChatSendResult
@@ -227,6 +279,13 @@ export interface IpcApi {
   'settings:refreshOpenAiModels': (id: OpenAiCompatibleProviderId) => OpenAiCompatibleProfile
   'ingest:fromUrl': (url: string) => { docId: number }
   'ingest:fromFile': (req: { name: string; data: ArrayBuffer }) => { docId: number }
+  'tts:getStatus': () => TtsStatus
+  'tts:setSettings': (settings: TtsSettings) => TtsStatus
+  'tts:downloadModel': () => TtsStatus
+  'tts:cancelDownload': () => void
+  'tts:removeModel': () => TtsStatus
+  'tts:speak': (req: TtsSpeakRequest) => TtsSpeakResult
+  'tts:stop': (requestId: string) => boolean
 }
 
 export type IpcChannel = keyof IpcApi
@@ -241,6 +300,8 @@ export interface MarginApi {
   onWindowState(listener: (state: AppWindowState) => void): () => void
   onChatDelta(listener: (delta: ChatDelta) => void): () => void
   onChatThreadUpdate(listener: (update: ChatThreadUpdate) => void): () => void
+  onTtsDownloadProgress(listener: (progress: TtsDownloadProgress) => void): () => void
+  onTtsChunk(listener: (chunk: TtsChunk) => void): () => void
   setZoomFactor(factor: number): void
 }
 

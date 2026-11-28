@@ -4,6 +4,7 @@
 
 import { readFileSync } from 'node:fs'
 import * as mupdf from 'mupdf'
+import type { PageWord } from '@shared/ipc'
 
 export const RENDER_ZOOM = 2.0
 export const MIN_BLOCK_AREA = 0.002 // fraction of page area; drops noise blocks
@@ -58,9 +59,16 @@ function pageSize(page: mupdf.PDFPage): [number, number] {
 
 function renderPagePng(page: mupdf.PDFPage): Buffer {
   const pixmap = page.toPixmap(mupdf.Matrix.scale(RENDER_ZOOM, RENDER_ZOOM), mupdf.ColorSpace.DeviceRGB, false, true)
-  const png = Buffer.from(pixmap.asPNG())
-  pixmap.destroy()
-  return png
+  try {
+    const bytes = pixmap.asPNG()
+    // Small Buffer.from() allocations share a pool that cannot be transferred
+    // between workers. Give every PNG its own exact-sized backing ArrayBuffer.
+    const png = Buffer.allocUnsafeSlow(bytes.byteLength)
+    png.set(bytes)
+    return png
+  } finally {
+    pixmap.destroy()
+  }
 }
 
 function structuredText(page: mupdf.PDFPage): { blocks: StBlock[] } {
@@ -106,6 +114,50 @@ export function extractPageText(page: mupdf.PDFPage): string {
   const text = st.asText().trim()
   st.destroy()
   return text
+}
+
+/** Words of a page's text layer in reading order with normalized boxes, for
+ *  highlighting text on the rendered page. Empty when unavailable. */
+export function extractPageWords(pdfPath: string, pageNumber: number): PageWord[] {
+  try {
+    const pdf = openPdf(readFileSync(pdfPath))
+    try {
+      const page = pdf.loadPage(pageNumber - 1) as mupdf.PDFPage
+      const [width, height] = pageSize(page)
+      const st = page.toStructuredText('preserve-whitespace')
+      const words: PageWord[] = []
+      let line = -1
+      let text = ''
+      let box = [Infinity, Infinity, -Infinity, -Infinity]
+      const flush = () => {
+        if (text) {
+          const bbox = normalize({ x: box[0], y: box[1], w: box[2] - box[0], h: box[3] - box[1] }, width, height)
+          words.push({ text, line, bbox })
+        }
+        text = ''
+        box = [Infinity, Infinity, -Infinity, -Infinity]
+      }
+      st.walk({
+        beginLine: () => { line++ },
+        onChar: (c, _origin, _font, _size, quad) => {
+          if (/\s/.test(c)) return flush()
+          text += c
+          const xs = [quad[0], quad[2], quad[4], quad[6]]
+          const ys = [quad[1], quad[3], quad[5], quad[7]]
+          box = [Math.min(box[0], ...xs), Math.min(box[1], ...ys), Math.max(box[2], ...xs), Math.max(box[3], ...ys)]
+        },
+        endLine: flush,
+      })
+      st.destroy()
+      page.destroy()
+      return words
+    } finally {
+      pdf.destroy()
+    }
+  } catch {
+    // corrupt file or bad page index; the caller falls back to block-level highlights
+    return []
+  }
 }
 
 export function extractPage(pdf: mupdf.PDFDocument, number: number): ExtractedPage {

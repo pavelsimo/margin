@@ -31,6 +31,9 @@ import {
 } from '../lib/selection'
 import { normalizeMath } from '../lib/normalizeMath'
 import { cleanIpcError } from './libraryStore'
+import { useTtsStore } from './ttsStore'
+import { pageSpeech, type SpeechRect } from '../lib/pageSpeech'
+import type { MappedSpeech } from '../lib/speechMap'
 
 export interface DisplayMessage {
   outcome?: UiMessage['outcome']
@@ -96,6 +99,9 @@ interface ReaderStore {
   selectedText: string
   selectedKind: string
   selectionThumb: string
+  // what read aloud is speaking from the page, mapped to boxes on speechPage
+  speechMap: MappedSpeech<SpeechRect> | null
+  speechPage: number
 
   messages: DisplayMessage[]
   historyGeneration: number
@@ -127,6 +133,7 @@ interface ReaderStore {
   selectBlock: (blockId: number, mods: { ctrl?: boolean; meta?: boolean; shift?: boolean }) => void
   selectRegion: (payload: unknown) => void
   clearSelection: () => void
+  readSelection: () => Promise<void>
   setScope: (scope: 'page' | 'document') => void
   setInput: (value: string) => void
   clearChip: () => void
@@ -348,6 +355,8 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
     pageImage: '',
     pageBlocks: [],
     ...clearedSelection,
+    speechMap: null,
+    speechPage: 0,
     messages: [],
     historyGeneration: 0,
     inputText: '',
@@ -494,6 +503,21 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
     clearSelection: () => {
       thumbSeq++
       set({ ...clearedSelection })
+    },
+
+    readSelection: async () => {
+      const { documentId, currentPage, pageBlocks, selectedBlockIds } = get()
+      const selected = pageBlocks.filter((block) => selectedBlockIds.includes(block.id))
+      // Without word boxes the sentence highlight falls back to whole blocks.
+      const words = await window.margin
+        .invoke('page:words', { docId: documentId, number: currentPage })
+        .catch(() => [])
+      const now = get()
+      if (now.documentId !== documentId || now.currentPage !== currentPage || now.selectedBlockIds !== selectedBlockIds) return
+      const speechMap = pageSpeech(selected, words)
+      if (!speechMap.text) return
+      set({ speechMap, speechPage: currentPage })
+      void useTtsStore.getState().speak('selection', speechMap.text)
     },
     setScope: (scope) => set({ scope }),
     setInput: (inputText) => set({ inputText }),

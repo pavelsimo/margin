@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
-import type { AppWindowState, ChatDelta, ChatThreadUpdate, IngestUpdate, MarginApi } from '@shared/ipc'
+import type {
+  AppWindowState,
+  ChatDelta,
+  ChatThreadUpdate,
+  IngestUpdate,
+  MarginApi,
+  TtsChunk,
+  TtsDownloadProgress,
+} from '@shared/ipc'
 import { isValidAppZoomFactor } from '@shared/constants'
 
 const api: MarginApi = {
@@ -23,6 +31,16 @@ const api: MarginApi = {
     const wrapped = (_event: unknown, update: ChatThreadUpdate) => listener(update)
     ipcRenderer.on('chat:thread-update', wrapped)
     return () => ipcRenderer.removeListener('chat:thread-update', wrapped)
+  },
+  onTtsDownloadProgress: (listener: (progress: TtsDownloadProgress) => void) => {
+    const wrapped = (_event: unknown, progress: TtsDownloadProgress) => listener(progress)
+    ipcRenderer.on('tts:download-progress', wrapped)
+    return () => ipcRenderer.removeListener('tts:download-progress', wrapped)
+  },
+  onTtsChunk: (listener: (chunk: TtsChunk) => void) => {
+    const wrapped = (_event: unknown, chunk: TtsChunk) => listener(chunk)
+    ipcRenderer.on('tts:chunk', wrapped)
+    return () => ipcRenderer.removeListener('tts:chunk', wrapped)
   },
   setZoomFactor: (factor: number) => {
     if (!isValidAppZoomFactor(factor)) {

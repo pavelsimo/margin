@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- read selected passages and assistant answers aloud with an optional on-device voice model, downloaded and enabled from Settings
+- highlight the sentence being read aloud, in assistant answers and on the PDF page
+
 ## [0.2.0] - 2026-07-21
 
 ### Added

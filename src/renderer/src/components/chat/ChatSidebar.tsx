@@ -11,6 +11,8 @@ import {
   isBuiltInProvider,
 } from '@shared/constants'
 import { ctxShort, useReaderStore, type DisplayMessage } from '../../state/readerStore'
+import { ttsAvailable, useTtsStore } from '../../state/ttsStore'
+import { collectSpeech, sentenceRange } from '../../lib/domSpeech'
 
 function AiAvatar() {
   return <span className="ai-avatar">✦</span>
@@ -51,10 +53,35 @@ function AssistantMessage({ m }: { m: DisplayMessage }) {
   const completed = !m.requestId && Boolean(m.createdAt)
   const time = m.createdAt ? formatMessageTime(m.createdAt) : ''
   const copyLabel = copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy failed' : 'Copy answer'
+  const canRead = useTtsStore((state) => ttsAvailable(state.status))
+  const reading = useTtsStore((state) => state.activeSource === `message:${m.key}`)
+  const spokenSentence = useTtsStore((state) => (state.activeSource === `message:${m.key}` ? state.sentence : null))
+  const markdownRef = useRef<HTMLDivElement>(null)
+  const toggleSpeech = useTtsStore((state) => state.toggle)
+  const readLabel = reading ? 'Stop reading' : 'Read aloud'
 
   useEffect(() => () => {
     if (resetTimerRef.current) clearTimeout(resetTimerRef.current)
   }, [])
+
+  // Mark the sentence being read aloud and keep it in view. A custom highlight
+  // paints over the rendered answer without touching its DOM.
+  useEffect(() => {
+    const root = markdownRef.current
+    if (!root || !spokenSentence) return
+    const range = sentenceRange(collectSpeech(root), spokenSentence)
+    if (!range) return
+    CSS.highlights.set('tts-sentence', new Highlight(range))
+    const start = range.startContainer
+    const element = start instanceof Element ? start : start.parentElement
+    element?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    return () => { CSS.highlights.delete('tts-sentence') }
+  }, [spokenSentence])
+
+  const onReadAloud = () => {
+    const root = markdownRef.current
+    if (root) toggleSpeech(`message:${m.key}`, collectSpeech(root).text)
+  }
 
   const onCopy = async () => {
     const copied = await copyAnswer(m.rawContent ?? m.content)
@@ -70,7 +97,7 @@ function AssistantMessage({ m }: { m: DisplayMessage }) {
         {m.isError ? (
           <span className="msg-error">{m.content}</span>
         ) : (
-          <div className="chat-md">
+          <div className="chat-md" ref={markdownRef}>
             <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
               {m.content}
             </ReactMarkdown>
@@ -86,6 +113,18 @@ function AssistantMessage({ m }: { m: DisplayMessage }) {
             <button type="button" className="msg-copy" onClick={() => void onCopy()} aria-label={copyLabel} title={copyLabel}>
               {copyState === 'copied' ? <Icon name="check" /> : <Icon name="copy" />}
             </button>
+            {canRead && !m.isError && (
+              <button
+                type="button"
+                className="msg-copy"
+                onClick={onReadAloud}
+                aria-label={readLabel}
+                aria-pressed={reading}
+                title={readLabel}
+              >
+                <Icon name={reading ? 'stop' : 'speaker'} />
+              </button>
+            )}
             <time dateTime={m.createdAt}>{time}</time>
           </div>
         )}

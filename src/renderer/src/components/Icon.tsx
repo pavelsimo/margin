@@ -22,6 +22,8 @@ type IconName =
   | 'sun'
   | 'copy'
   | 'outline'
+  | 'speaker'
+  | 'stop'
 
 export default function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {
   let body
@@ -88,6 +90,12 @@ export default function Icon({ name, ...props }: { name: IconName } & SVGProps<S
       break
     case 'outline':
       body = <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><path d="M4.5 7v4" /><circle cx="4.5" cy="12" r="1" /><path d="M4.5 13v5H7" /></>
+      break
+    case 'speaker':
+      body = <><path d="M11 5 6 9H3v6h3l5 4Z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /></>
+      break
+    case 'stop':
+      body = <><rect x="6" y="6" width="12" height="12" rx="2" /></>
       break
   }
   return (

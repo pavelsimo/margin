@@ -9,6 +9,7 @@ import { resolvedChatPath } from '../lib/readerNavigation'
 import { readerShortcut, type ReaderShortcutAction } from '../lib/readerShortcuts'
 import { useReaderStore } from '../state/readerStore'
 import { useUiStore } from '../state/uiStore'
+import { ttsAvailable, useTtsStore } from '../state/ttsStore'
 
 const CHAT_RESIZE = {
   cssVar: '--chat-width',
@@ -43,7 +44,9 @@ function runReaderShortcut(action: ReaderShortcutAction): void {
   if (action === 'previous-page') store.prevPage()
   else if (action === 'next-page') store.nextPage()
   else if (action === 'zoom-in') store.zoomIn()
-  else store.zoomOut()
+  else if (action === 'zoom-out') store.zoomOut()
+  else if (action === 'stop-reading') useTtsStore.getState().stop()
+  else if (store.selectedText.trim()) void store.readSelection()
 }
 
 export default function Reader() {
@@ -94,7 +97,9 @@ export default function Reader() {
     const id = Number(docId)
     const onKeyDown = (event: KeyboardEvent) => {
       const state = useReaderStore.getState()
+      const tts = useTtsStore.getState()
       const action = readerShortcut(event, {
+        speech: !ttsAvailable(tts.status) ? 'off' : tts.activeSource ? 'active' : 'idle',
         ready: Number.isInteger(id) && state.documentId === id && state.doc?.ready === true,
         editable: isEditableTarget(event.target),
         modalOpen: document.querySelector('[aria-modal="true"]') !== null,
@@ -106,6 +111,9 @@ export default function Reader() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [docId])
+
+  // Speech belongs to the open paper: stop it when switching papers or leaving the reader.
+  useEffect(() => () => useTtsStore.getState().stop(), [docId])
 
   const loaded = store.doc && store.documentId === Number(docId)
 

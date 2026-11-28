@@ -1,10 +1,10 @@
 import { ipcMain } from 'electron'
 import type { BlockRow, DocumentRow, PageRow } from '@shared/models'
-import type { DocumentInfo, PageData } from '@shared/ipc'
+import type { DocumentInfo, PageData, PageWord } from '@shared/ipc'
 import { db, USER_ID } from '../db'
 import { pageImageUrl } from '../protocol'
 import { resolvePdf } from '../paths'
-import { extractOutline, renderPageRegionImage, RENDER_ZOOM } from '../services/pdf'
+import { extractOutline, extractPageWords, renderPageRegionImage, RENDER_ZOOM } from '../services/pdf'
 
 const THUMB_TARGET_PX = 480
 
@@ -68,6 +68,12 @@ function renderRegionThumb(docId: number, pageNumber: number, bbox: [number, num
   return png ? `data:image/png;base64,${png.toString('base64')}` : null
 }
 
+// Word boxes for highlighting the sentence being read aloud on the page image.
+function getPageWords(docId: number, pageNumber: number): PageWord[] {
+  const doc = getDocumentRow(docId)
+  return doc ? extractPageWords(resolvePdf(doc.pdf_path), pageNumber) : []
+}
+
 export function registerDocumentIpc(): void {
   ipcMain.handle('document:get', (_e, docId: number) => getDocument(docId))
   ipcMain.handle('page:get', (_e, req: { docId: number; number: number }) => getPage(req.docId, req.number))
@@ -76,4 +82,5 @@ export function registerDocumentIpc(): void {
     (_e, req: { docId: number; pageNumber: number; bbox: [number, number, number, number] }) =>
       renderRegionThumb(req.docId, req.pageNumber, req.bbox),
   )
+  ipcMain.handle('page:words', (_e, req: { docId: number; number: number }) => getPageWords(req.docId, req.number))
 }

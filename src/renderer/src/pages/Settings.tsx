@@ -7,7 +7,10 @@ import type {
   OpenAiCompatibleProfile,
   OpenAiCompatibleProfileDraft,
   PromptInfo,
+  TtsDownloadProgress,
+  TtsSettings,
 } from '@shared/ipc'
+import { TTS_SPEEDS } from '@shared/tts'
 import { SettingsGroup, SettingsRow, SettingsSubheading } from '../components/settings/SettingsGroup'
 import {
   API_PROVIDER_PRESETS,
@@ -19,6 +22,13 @@ import {
 } from '../lib/aiProviderSettings'
 import { cleanIpcError, useLibraryStore } from '../state/libraryStore'
 import { useReaderStore } from '../state/readerStore'
+import { useTtsStore } from '../state/ttsStore'
+
+const TTS_PREVIEW_TEXT = 'This is how Margin sounds when it reads a paper aloud.'
+
+function megabytes(bytes: number): string {
+  return `${Math.round(bytes / 1_000_000)} MB`
+}
 
 const EMPTY_EXECUTABLE_DRAFTS: Record<Provider, string> = { claude: '', codex: '', antigravity: '' }
 
@@ -49,6 +59,59 @@ export default function Settings() {
   const [deleteError, setDeleteError] = useState('')
   const [deleteStatus, setDeleteStatus] = useState('')
   const deleteInFlight = useRef(false)
+  const tts = useTtsStore()
+  const [ttsProgress, setTtsProgress] = useState<TtsDownloadProgress | null>(null)
+  const [ttsError, setTtsError] = useState('')
+  const [ttsBusy, setTtsBusy] = useState(false)
+  const [removeTtsOpen, setRemoveTtsOpen] = useState(false)
+
+  useEffect(() => {
+    void useTtsStore.getState().load()
+    const unsubscribe = window.margin.onTtsDownloadProgress((progress) => {
+      if (progress.phase === 'downloading') return setTtsProgress(progress)
+      setTtsProgress(null)
+      if (progress.phase === 'failed') setTtsError(progress.error || 'The download failed.')
+      void useTtsStore.getState().load()
+    })
+    return () => {
+      unsubscribe()
+      useTtsStore.getState().stop() // a voice preview should not outlive the page
+    }
+  }, [])
+
+  const ttsAction = async (action: () => Promise<void>) => {
+    setTtsBusy(true)
+    setTtsError('')
+    try {
+      await action()
+    } catch (error) {
+      setTtsError(cleanIpcError(error))
+    } finally {
+      setTtsBusy(false)
+    }
+  }
+  const downloadTtsModel = () => ttsAction(async () => {
+    tts.setStatus(await window.margin.invoke('tts:downloadModel'))
+  })
+  const removeTtsModel = () => ttsAction(async () => {
+    tts.setStatus(await window.margin.invoke('tts:removeModel'))
+    setRemoveTtsOpen(false)
+  })
+  const saveTts = (change: Partial<TtsSettings>) => ttsAction(async () => {
+    if (tts.status) await tts.saveSettings({ ...tts.status.settings, ...change })
+  })
+  const ttsDownloading = Boolean(tts.status?.downloading || ttsProgress)
+  const ttsPercent = ttsProgress && ttsProgress.totalBytes
+    ? Math.floor((ttsProgress.receivedBytes / ttsProgress.totalBytes) * 100)
+    : 0
+  const ttsEnabled = Boolean(tts.status?.installed && tts.status.settings.enabled)
+  const ttsVoiceGroups = useMemo(
+    () => [...new Set((tts.status?.voices ?? []).map((voice) => voice.group))].map((group) => ({
+      group,
+      voices: (tts.status?.voices ?? []).filter((voice) => voice.group === group),
+    })),
+    [tts.status?.voices],
+  )
 
   useEffect(() => {
     void window.margin.invoke('settings:getExecutables').then((result) => {
@@ -645,6 +708,117 @@ export default function Settings() {
               {backgroundError && <span className="executable-error" role="alert">{backgroundError}</span>}
             </SettingsRow>
           </SettingsGroup>
+          {tts.status && (
+            <SettingsGroup
+              title="Read aloud"
+              description="Listen to selected passages and assistant answers. Speech is generated on this device with a downloadable voice model; nothing you read is sent anywhere. Voices are English only."
+            >
+              <SettingsRow
+                title="Voice model"
+                description={
+                  tts.status.installed
+                    ? `Kokoro is installed (${megabytes(tts.status.modelBytes)}).`
+                    : ttsDownloading
+                      ? `Downloading… ${megabytes(ttsProgress?.receivedBytes ?? 0)} of ${megabytes(tts.status.modelBytes)}`
+                      : `Download the Kokoro voice model (about ${megabytes(tts.status.modelBytes)}) to turn this on.`
+                }
+                control={
+                  tts.status.installed ? (
+                    <button className="btn-ghost danger-link" type="button" disabled={ttsBusy} onClick={() => setRemoveTtsOpen(true)}>
+                      Remove
+                    </button>
+                  ) : ttsDownloading ? (
+                    <button className="btn-ghost" type="button" onClick={() => void window.margin.invoke('tts:cancelDownload')}>
+                      Cancel
+                    </button>
+                  ) : (
+                    <button className="btn" type="button" disabled={ttsBusy} onClick={() => void downloadTtsModel()}>
+                      Download
+                    </button>
+                  )
+                }
+              >
+                {(ttsDownloading || ttsError) && (
+                  <>
+                    {ttsDownloading && (
+                      <div
+                        className="settings-progress"
+                        role="progressbar"
+                        aria-label="Voice model download"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={ttsPercent}
+                      >
+                        <div className="settings-progress-fill" style={{ width: `${ttsPercent}%` }} />
+                      </div>
+                    )}
+                    {ttsError && <span className="executable-error" role="alert">{ttsError}</span>}
+                  </>
+                )}
+              </SettingsRow>
+              <SettingsRow
+                title="Enable read aloud"
+                description="Adds Read aloud to the selection toolbar and to assistant answers."
+                control={
+                  <label className="settings-check">
+                    <input
+                      type="checkbox"
+                      aria-label="Enable read aloud"
+                      checked={ttsEnabled}
+                      disabled={!tts.status.installed || ttsBusy}
+                      onChange={(event) => void saveTts({ enabled: event.target.checked })}
+                    />
+                    {ttsEnabled ? 'On' : 'Off'}
+                  </label>
+                }
+              />
+              <SettingsRow
+                title="Voice"
+                description={tts.error || undefined}
+                control={
+                  <>
+                    <button
+                      className="btn-ghost"
+                      type="button"
+                      disabled={!ttsEnabled}
+                      onClick={() => tts.toggle('preview', TTS_PREVIEW_TEXT)}
+                    >
+                      {tts.activeSource === 'preview' ? 'Stop' : 'Preview'}
+                    </button>
+                    <select
+                      className="settings-select"
+                      aria-label="Read aloud voice"
+                      value={tts.status.settings.voice}
+                      disabled={!ttsEnabled || ttsBusy}
+                      onChange={(event) => void saveTts({ voice: event.target.value })}
+                    >
+                      {ttsVoiceGroups.map(({ group, voices }) => (
+                        <optgroup key={group} label={group}>
+                          {voices.map((voice) => <option key={voice.id} value={voice.id}>{voice.label}</option>)}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </>
+                }
+              />
+              <SettingsRow
+                title="Speed"
+                control={
+                  <select
+                    className="settings-select"
+                    aria-label="Read aloud speed"
+                    value={String(tts.status.settings.speed)}
+                    disabled={!ttsEnabled || ttsBusy}
+                    onChange={(event) => void saveTts({ speed: Number(event.target.value) })}
+                  >
+                    {[...new Set([...TTS_SPEEDS, tts.status.settings.speed])].sort((a, b) => a - b).map((speed) => (
+                      <option key={speed} value={String(speed)}>{speed}x</option>
+                    ))}
+                  </select>
+                }
+              />
+            </SettingsGroup>
+          )}
           <SettingsGroup
             title="Prompts"
             description={
@@ -752,6 +926,31 @@ export default function Settings() {
               </button>
               <button className="btn btn-danger" type="button" disabled={apiBusy} onClick={() => void confirmDeleteApiProfile()}>
                 {apiBusy ? 'Removing…' : 'Remove provider'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {removeTtsOpen && (
+        <div className="dialog-overlay" onClick={() => !ttsBusy && setRemoveTtsOpen(false)}>
+          <div
+            className="dialog dialog-small"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="remove-tts-title"
+            aria-describedby="remove-tts-description"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="remove-tts-title">Remove the voice model?</h2>
+            <p className="dialog-copy" id="remove-tts-description">
+              This deletes the downloaded model and turns read aloud off. You can download it again at any time.
+            </p>
+            <div className="dialog-actions">
+              <button className="btn btn-soft" type="button" disabled={ttsBusy} onClick={() => setRemoveTtsOpen(false)}>
+                Cancel
+              </button>
+              <button className="btn btn-danger" type="button" disabled={ttsBusy} onClick={() => void removeTtsModel()}>
+                {ttsBusy ? 'Removing…' : 'Remove model'}
               </button>
             </div>
           </div>

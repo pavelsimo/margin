@@ -8,6 +8,7 @@ import TitleBar from './TitleBar'
 import { usePanelResize } from '../hooks/usePanelResize'
 import { useLibraryStore } from '../state/libraryStore'
 import { useReaderStore } from '../state/readerStore'
+import { useTtsStore } from '../state/ttsStore'
 import { appZoomShortcut, isReaderRoute, useUiStore } from '../state/uiStore'
 
 const SIDEBAR_RESIZE = {
@@ -57,6 +58,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     window.margin.setZoomFactor(ui.appZoom / 100)
   }, [ui.appZoom])
+
+  useEffect(() => {
+    void useTtsStore.getState().load()
+  }, [])
 
   useEffect(() => {
     void window.margin.invoke('app:getWindowState').then(ui.setWindowState)

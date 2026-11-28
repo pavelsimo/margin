@@ -13,6 +13,7 @@
 - **Fast, searchable library.** Drop in PDFs or arXiv links and find anything instantly.
 - **Ask questions in context.** Highlight text, equations, tables, or figures and chat about them right there in the paper.
 - **Bring your own AI.** Works with any OpenAI-compatible API, or with your favorite coding agent like Codex, Claude Code, and Antigravity. You pick the model and provider. No lock-in.
+- **Read aloud, offline.** Optionally download a voice model and listen to selected passages or assistant answers. Speech is generated on your device.
 - **Local-first and private.** Your chats, PDFs, and app data stay on your machine. No tracking, no subscription, no account to create. Remote AI providers only receive the content needed for your request, per their privacy policy.
 
 ![Demo: adding an arXiv paper, ELI12 on the abstract, and asking about a selected formula](docs/promo.gif)
@@ -28,6 +29,16 @@ npm run dev
 
 Data lives in `./data` (override with `MARGIN_DATA_DIR`). It's a plain SQLite DB you can
 inspect with `sqlite3 data/margin.db`.
+
+## Read aloud
+
+Read aloud is optional and off by default. In Settings, under Read aloud, download the voice model
+(about 92 MB, stored in `data/models/tts`), then enable it. A Read aloud button appears on block
+selections and assistant answers, and `R` reads the current selection.
+
+Speech runs entirely on your machine with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+(Apache-2.0) through [kokoro-js](https://www.npmjs.com/package/kokoro-js). Voices are English only
+(American and British). Text is converted to phonemes with eSpeak NG, which is licensed under GPL-3.0.
 
 ## Scripts
 

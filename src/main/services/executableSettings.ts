@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron'
 import { join } from 'node:path'
 import type { OpenAiCompatibleProviderId, Provider } from '@shared/constants'
-import type { AiChoice, OpenAiCompatibleProfileDraft } from '@shared/ipc'
+import type { AiChoice, OpenAiCompatibleProfileDraft, TtsSettings } from '@shared/ipc'
 import { ExecutableSettingsStore, type CredentialCodec } from './executableSettingsCore'
 
 let runtimeStore: ExecutableSettingsStore | undefined
@@ -76,4 +76,12 @@ export function backgroundChoice() {
 
 export function setBackgroundChoice(choice: AiChoice | null) {
   store().setBackgroundChoice(choice)
+}
+
+export function ttsSettings() {
+  return store().ttsSettings()
+}
+
+export function setTtsSettings(settings: TtsSettings) {
+  return store().setTtsSettings(settings)
 }

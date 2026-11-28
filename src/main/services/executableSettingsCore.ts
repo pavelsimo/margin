@@ -19,7 +19,9 @@ import type {
   ExecutableSource,
   OpenAiCompatibleProfile,
   OpenAiCompatibleProfileDraft,
+  TtsSettings,
 } from '@shared/ipc'
+import { DEFAULT_TTS_SETTINGS, normalizeTtsSettings } from '@shared/tts'
 import { cliEnvironment } from './aiCore'
 
 interface StoredOpenAiCompatibleProfile {
@@ -36,6 +38,8 @@ interface StoredSettings {
   openAiCompatibleProviders?: StoredOpenAiCompatibleProfile[]
   // Provider/model used for background generation (chat titles, paper topics). Absent = follow the chat selection.
   backgroundAiChoice?: AiChoice
+  // Read aloud preferences. Absent = defaults (disabled).
+  tts?: TtsSettings
 }
 
 export interface CredentialCodec {
@@ -111,6 +115,10 @@ function parseSettings(raw: string): StoredSettings {
     ) {
       settings.backgroundAiChoice = { provider: choice.provider, model: choice.model, effort: choice.effort }
     }
+  }
+
+  if (source.tts && typeof source.tts === 'object' && !Array.isArray(source.tts)) {
+    settings.tts = normalizeTtsSettings(source.tts)
   }
   return settings
 }
@@ -293,6 +301,16 @@ export class ExecutableSettingsStore {
     this.replace(settings)
   }
 
+  ttsSettings(): TtsSettings {
+    return { ...(this.settings.tts ?? DEFAULT_TTS_SETTINGS) }
+  }
+
+  setTtsSettings(settings: TtsSettings): TtsSettings {
+    const tts = normalizeTtsSettings(settings)
+    this.replace({ ...this.settings, tts })
+    return { ...tts }
+  }
+
   updateOpenAiModels(id: OpenAiCompatibleProviderId, models: string[]): OpenAiCompatibleProfile {
     const profiles = [...(this.settings.openAiCompatibleProviders ?? [])]
     const index = profiles.findIndex((profile) => profile.id === id)
@@ -362,6 +380,7 @@ export class ExecutableSettingsStore {
       ...(Object.keys(cliExecutables).length ? { cliExecutables } : {}),
       ...(profiles.length ? { openAiCompatibleProviders: profiles } : {}),
       ...(settings.backgroundAiChoice ? { backgroundAiChoice: settings.backgroundAiChoice } : {}),
+      ...(settings.tts ? { tts: settings.tts } : {}),
     }
     const contents = JSON.stringify(serialized, null, 2) + '\n'
     const directory = dirname(this.filePath)

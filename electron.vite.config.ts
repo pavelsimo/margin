@@ -13,6 +13,7 @@ export default defineConfig({
         input: {
           index: resolve('src/main/index.ts'),
           ingestWorker: resolve('src/main/ingest-worker.ts'),
+          ttsWorker: resolve('src/main/tts-worker.ts'),
         },
       },
     },

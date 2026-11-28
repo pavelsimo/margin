@@ -16,9 +16,11 @@
   },
   "dependencies": {
     "@fontsource/source-serif-4": "^5.2.9",
+    "@huggingface/transformers": "^3.8.1",
     "@radix-ui/themes": "^3.3.0",
     "better-sqlite3": "^12.11.1",
     "katex": "^0.18.0",
+    "kokoro-js": "^1.2.1",
     "mupdf": "^1.28.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
@@ -51,7 +53,18 @@
     },
     "files": [
       "out/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/@huggingface/transformers/dist/*.{wasm,map}",
+      "!node_modules/@huggingface/transformers/dist/transformers.web*",
+      "!node_modules/@huggingface/transformers/dist/transformers.min*",
+      "!node_modules/@huggingface/transformers/dist/transformers.js",
+      "!node_modules/onnxruntime-node/bin/napi-v3/!(${platform})/**"
+    ],
+    "asarUnpack": [
+      "**/node_modules/onnxruntime-node/**",
+      "**/node_modules/sharp/**",
+      "**/node_modules/@img/**"
     ],
     "win": {
       "target": "nsis",

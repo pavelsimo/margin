@@ -1,9 +1,17 @@
-export type ReaderShortcutAction = 'previous-page' | 'next-page' | 'zoom-in' | 'zoom-out'
+export type ReaderShortcutAction =
+  | 'previous-page'
+  | 'next-page'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'read-aloud'
+  | 'stop-reading'
 
 export interface ReaderShortcutContext {
   ready: boolean
   editable: boolean
   modalOpen: boolean
+  // Read aloud: 'off' when the feature is unavailable, otherwise whether speech is playing.
+  speech?: 'off' | 'idle' | 'active'
 }
 
 type ReaderShortcutEvent = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'>
@@ -24,5 +32,7 @@ export function readerShortcut(
   if (event.key === '-') return 'zoom-out'
   if (event.key === 'PageUp') return 'previous-page'
   if (event.key === 'PageDown') return 'next-page'
+  if (context.speech === 'active' && (event.key === 'Escape' || event.key.toLowerCase() === 'r')) return 'stop-reading'
+  if (context.speech === 'idle' && event.key.toLowerCase() === 'r') return 'read-aloud'
   return null
 }

@@ -6,9 +6,10 @@ import { installMarginProtocol, registerMarginScheme } from './protocol'
 
 registerMarginScheme()
 
-// The ingest worker bundle sits next to this entry chunk; shared modules land in
-// chunks/, so resolve it here where import.meta.dirname is the main output dir.
+// The worker bundles sit next to this entry chunk; shared modules land in
+// chunks/, so resolve them here where import.meta.dirname is the main output dir.
 process.env.MARGIN_WORKER_PATH = join(import.meta.dirname, 'ingestWorker.js')
+process.env.MARGIN_TTS_WORKER_PATH = join(import.meta.dirname, 'ttsWorker.js')
 
 function windowState(win: BrowserWindow): AppWindowState {
   const history = win.webContents.navigationHistory
@@ -143,11 +144,14 @@ app.whenReady().then(async () => {
   const { registerChatIpc } = await import('./ipc/chat')
   const { registerSettingsIpc } = await import('./ipc/settings')
   const { registerIngestIpc } = await import('./ipc/ingest')
+  const { registerTtsIpc, shutdownTts } = await import('./ipc/tts')
+  stopSpeech = shutdownTts
   registerLibraryIpc()
   registerDocumentIpc()
   registerChatIpc()
   registerSettingsIpc()
   registerIngestIpc()
+  registerTtsIpc()
 
   // Headless smoke test: MARGIN_TEST_PROMPTS=1 exercises template CRUD and exits.
   if (process.env.MARGIN_TEST_PROMPTS) {
@@ -215,6 +219,42 @@ app.whenReady().then(async () => {
     return
   }
 
+  // Headless smoke test: MARGIN_TEST_TTS=1 downloads the voice model if needed, speaks one line twice, and exits.
+  if (process.env.MARGIN_TEST_TTS) {
+    const tts = await import('./services/ttsRuntime')
+    try {
+      if (!tts.ttsModelInstalled()) {
+        await new Promise<void>((resolve, reject) => {
+          tts.startTtsDownload((progress) => {
+            if (progress.phase === 'done') resolve()
+            else if (progress.phase !== 'downloading') reject(new Error(progress.error ?? progress.phase))
+          })
+        })
+        console.log(`TTS-TEST-DOWNLOADED installed=${tts.ttsModelInstalled()}`)
+      }
+      // Two rounds with a shutdown between them: the engine must survive being restarted.
+      for (const round of [1, 2]) {
+        const started = Date.now()
+        let samples = 0
+        let chunks = 0
+        const outcome = await tts.ttsEngine.speak(`headless-smoke-test-${round}`, 'Margin reads papers aloud. This runs on your device.', {
+          voice: 'af_heart',
+          speed: 1,
+          onChunk: ({ pcm }) => {
+            chunks++
+            samples += pcm.length
+          },
+        })
+        console.log(`TTS-TEST-RESULT round=${round} outcome=${outcome} chunks=${chunks} seconds=${(samples / 24000).toFixed(1)} ms=${Date.now() - started}`)
+        await tts.ttsEngine.shutdown()
+      }
+    } catch (err) {
+      console.log('TTS-TEST-ERROR ' + String(err))
+    }
+    app.quit()
+    return
+  }
+
   createWindow()
 
   app.on('activate', () => {
@@ -226,7 +266,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-// Let provider interruption and file cleanup finish before Electron exits.
+// Let provider interruption, file cleanup, and the speech process finish before Electron exits.
+let stopSpeech: () => Promise<void> = async () => {}
 let shutdownStarted = false
 let shutdownFinished = false
 app.on('before-quit', (event) => {
@@ -234,7 +275,7 @@ app.on('before-quit', (event) => {
   event.preventDefault()
   if (shutdownStarted) return
   shutdownStarted = true
-  void executions.shutdown().finally(() => {
+  void Promise.allSettled([executions.shutdown(), stopSpeech()]).finally(() => {
     shutdownFinished = true
     app.quit()
   })

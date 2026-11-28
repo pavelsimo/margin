@@ -19,6 +19,7 @@ html.dark {
   --m-accent-mid: oklch(0.72 0.17 150 / 0.55);
   --m-accent-text: oklch(0.8 0.15 150);
   --m-accent-tint: oklch(0.72 0.17 150 / 0.14);
+  --m-speech-highlight: oklch(0.72 0.17 150 / 0.32);
   --m-accent-faint: oklch(0.72 0.17 150 / 0.07);
   --m-focus-ring: oklch(0.72 0.17 150 / 0.25);
   --m-inv: #ededec;
@@ -46,6 +47,7 @@ html.light {
   --m-accent-mid: oklch(0.55 0.15 150 / 0.55);
   --m-accent-text: oklch(0.45 0.13 150);
   --m-accent-tint: oklch(0.55 0.15 150 / 0.12);
+  --m-speech-highlight: oklch(0.55 0.15 150 / 0.26);
   --m-accent-faint: oklch(0.55 0.15 150 / 0.06);
   --m-focus-ring: oklch(0.55 0.15 150 / 0.22);
   --m-inv: #191917;
@@ -558,6 +560,14 @@ body.reader-region-selecting {
   border-radius: 3px;
   background: var(--m-accent-faint);
   box-shadow: 0 0 0 1px var(--m-focus-ring);
+}
+
+.reader-speech-highlight {
+  position: absolute;
+  pointer-events: none;
+  z-index: 23;
+  border-radius: 3px;
+  background: var(--m-speech-highlight);
 }
 
 .reader-selection-toolbar {
@@ -1194,6 +1204,10 @@ body.reader-region-selecting {
   overflow-wrap: break-word;
 }
 
+::highlight(tts-sentence) {
+  background-color: var(--m-speech-highlight);
+}
+
 .chat-md > *:first-child {
   margin-top: 0;
 }
@@ -1554,6 +1568,20 @@ body.reader-region-selecting {
 .field-optional {
   color: var(--m-faint);
   font-weight: 400;
+}
+
+.settings-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--m-border2);
+  overflow: hidden;
+}
+
+.settings-progress-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--m-accent);
+  transition: width 0.2s ease;
 }
 
 .settings-check {

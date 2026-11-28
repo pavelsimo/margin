@@ -19,11 +19,13 @@
 | --- | --- |
 | `PageUp` / `PageDown` | Open the previous / next PDF page. |
 | `+` / `-` | Zoom the PDF page in / out. These keys do not change the rest of the app. |
+| `R` | Read the selected blocks aloud, or stop reading. Available once read aloud is enabled in Settings. |
+| `Esc` | Stop reading aloud. |
 | `Ctrl/Cmd+Shift+B` | Toggle the assistant while reading a paper. |
 | `Enter` | Send the question in the assistant. |
 | `Shift+Enter` | Insert a new line in the assistant input. |
 
-Reader navigation and PDF zoom are disabled while typing or while a dialog is open.
+Reader navigation, PDF zoom, and read aloud shortcuts are disabled while typing or while a dialog is open.
 
 ## Application
 
