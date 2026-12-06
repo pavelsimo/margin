@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import Icon from '../Icon'
+import MarkdownLink from './MarkdownLink'
 import {
   CHIP_PREVIEW_CHARS,
   PROVIDER_LABELS,
@@ -13,6 +14,8 @@ import {
 import { ctxShort, useReaderStore, type DisplayMessage } from '../../state/readerStore'
 import { ttsAvailable, useTtsStore } from '../../state/ttsStore'
 import { collectSpeech, sentenceRange } from '../../lib/domSpeech'
+
+const MARKDOWN_COMPONENTS = { a: MarkdownLink }
 
 function AiAvatar() {
   return <span className="ai-avatar">✦</span>
@@ -98,7 +101,7 @@ function AssistantMessage({ m }: { m: DisplayMessage }) {
           <span className="msg-error">{m.content}</span>
         ) : (
           <div className="chat-md" ref={markdownRef}>
-            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={MARKDOWN_COMPONENTS}>
               {m.content}
             </ReactMarkdown>
           </div>

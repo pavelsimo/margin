@@ -115,8 +115,9 @@ function createWindow(): void {
   win.webContents.on('did-navigate', publish)
   win.webContents.on('did-navigate-in-page', publish)
 
+  // Links come from model output, so only hand web and mail URLs to the system.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
