@@ -4,6 +4,7 @@ import { APP_ZOOM_LEVELS, DEFAULT_APP_ZOOM } from '@shared/constants'
 
 export type ThemeMode = 'dark' | 'light'
 export type PdfTheme = 'dark' | 'light'
+export type PageLayout = 'single' | 'continuous'
 
 export function storedBoolean(value: string | null, fallback: boolean): boolean {
   if (value === 'true') return true
@@ -13,6 +14,10 @@ export function storedBoolean(value: string | null, fallback: boolean): boolean 
 
 export function storedPdfTheme(value: string | null): PdfTheme {
   return value === 'dark' ? 'dark' : 'light'
+}
+
+export function storedPageLayout(value: string | null): PageLayout {
+  return value === 'continuous' ? 'continuous' : 'single'
 }
 
 export function sidebarPaperFilter(rows: PaperRow[], query: string): PaperRow[] {
@@ -75,6 +80,7 @@ interface UiStore {
   documentOutlineOpen: boolean
   theme: ThemeMode
   pdfTheme: PdfTheme
+  pageLayout: PageLayout
   appZoom: number
   aboutOpen: boolean
   windowState: AppWindowState | null
@@ -85,6 +91,7 @@ interface UiStore {
   setAssistantOpen: (open: boolean) => void
   toggleTheme: () => void
   togglePdfTheme: () => void
+  togglePageLayout: () => void
   zoomIn: () => void
   zoomOut: () => void
   resetZoom: () => void
@@ -99,6 +106,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   documentOutlineOpen: false,
   theme: read('margin.theme') === 'light' ? 'light' : 'dark',
   pdfTheme: storedPdfTheme(read('margin.pdfTheme')),
+  pageLayout: storedPageLayout(read('margin.pageLayout')),
   appZoom: storedAppZoom(read('margin.appZoom')),
   aboutOpen: false,
   windowState: null,
@@ -132,6 +140,11 @@ export const useUiStore = create<UiStore>((set, get) => ({
     const pdfTheme = get().pdfTheme === 'dark' ? 'light' : 'dark'
     write('margin.pdfTheme', pdfTheme)
     set({ pdfTheme })
+  },
+  togglePageLayout: () => {
+    const pageLayout = get().pageLayout === 'continuous' ? 'single' : 'continuous'
+    write('margin.pageLayout', pageLayout)
+    set({ pageLayout })
   },
   zoomIn: () => {
     const appZoom = steppedAppZoom(get().appZoom, 1)

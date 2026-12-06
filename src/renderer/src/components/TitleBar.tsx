@@ -64,6 +64,7 @@ export default function TitleBar() {
     View: [
       { label: 'Papers Sidebar', shortcut: `${mod}B`, checked: ui.leftSidebarOpen, action: ui.toggleLeftSidebar },
       { label: 'Assistant', shortcut: isMac ? '⇧⌘B' : 'Ctrl+Shift+B', checked: ui.assistantOpen && isReader, disabled: !isReader, action: ui.toggleAssistant },
+      { label: 'Continuous Scrolling', checked: ui.pageLayout === 'continuous', action: ui.togglePageLayout },
       { separator: true },
       { label: 'Zoom In', shortcut: `${mod}+`, disabled: ui.appZoom >= APP_ZOOM_LEVELS[APP_ZOOM_LEVELS.length - 1], action: ui.zoomIn },
       { label: 'Zoom Out', shortcut: `${mod}-`, disabled: ui.appZoom <= APP_ZOOM_LEVELS[0], action: ui.zoomOut },
@@ -129,8 +130,8 @@ export default function TitleBar() {
       }}
     >
       <div className="titlebar-nav titlebar-no-drag">
-        <button className="titlebar-icon" aria-label="Toggle papers sidebar" title="Toggle papers sidebar" onClick={ui.toggleLeftSidebar}>
-          <Icon name="panel" />
+        <button className="titlebar-icon" aria-label="Toggle papers sidebar" title="Toggle papers sidebar" aria-pressed={ui.leftSidebarOpen} onClick={ui.toggleLeftSidebar}>
+          <Icon name={ui.leftSidebarOpen ? 'panel-open' : 'panel'} />
         </button>
         <button className="titlebar-icon" aria-label="Back" disabled={!ui.windowState?.canGoBack} onClick={() => invoke('go-back')}>
           <Icon name="back" />

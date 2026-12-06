@@ -2,6 +2,7 @@ import type { SVGProps } from 'react'
 
 type IconName =
   | 'panel'
+  | 'panel-open'
   | 'back'
   | 'forward'
   | 'home'
@@ -10,6 +11,7 @@ type IconName =
   | 'search'
   | 'settings'
   | 'assistant'
+  | 'assistant-open'
   | 'minimize'
   | 'maximize'
   | 'restore'
@@ -24,12 +26,16 @@ type IconName =
   | 'outline'
   | 'speaker'
   | 'stop'
+  | 'scroll'
 
 export default function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {
   let body
   switch (name) {
     case 'panel':
       body = <><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M9 3v18" /></>
+      break
+    case 'panel-open':
+      body = <><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M9 3H7a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h2Z" fill="currentColor" /></>
       break
     case 'back':
       body = <><path d="m15 18-6-6 6-6" /></>
@@ -54,6 +60,9 @@ export default function Icon({ name, ...props }: { name: IconName } & SVGProps<S
       break
     case 'assistant':
       body = <><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M15 3v18M7 9h4M7 13h4" /></>
+      break
+    case 'assistant-open':
+      body = <><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M15 3h2a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-2Z" fill="currentColor" /><path d="M7 9h4M7 13h4" /></>
       break
     case 'minimize':
       body = <><path d="M5 12h14" /></>
@@ -96,6 +105,9 @@ export default function Icon({ name, ...props }: { name: IconName } & SVGProps<S
       break
     case 'stop':
       body = <><rect x="6" y="6" width="12" height="12" rx="2" /></>
+      break
+    case 'scroll':
+      body = <><rect x="6" y="2.5" width="12" height="8" rx="1.5" /><rect x="6" y="13.5" width="12" height="8" rx="1.5" /></>
       break
   }
   return (

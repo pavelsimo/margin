@@ -54,7 +54,7 @@ export default function Reader() {
   const location = useLocation()
   const navigate = useNavigate()
   const store = useReaderStore()
-  const { assistantOpen, documentOutlineOpen, pdfTheme, toggleAssistant, toggleDocumentOutline, togglePdfTheme } = useUiStore()
+  const { assistantOpen, documentOutlineOpen, pageLayout, pdfTheme, toggleAssistant, toggleDocumentOutline, togglePageLayout, togglePdfTheme } = useUiStore()
   const handleRef = usePanelResize(CHAT_RESIZE)
 
   useLayoutEffect(() => {
@@ -135,6 +135,15 @@ export default function Reader() {
             <Icon name="outline" />
           </button>
           <button
+            className={`route-icon-button ${pageLayout === 'continuous' ? 'active' : ''}`}
+            onClick={togglePageLayout}
+            title={pageLayout === 'continuous' ? 'Show one page at a time' : 'Scroll pages continuously'}
+            aria-label={pageLayout === 'continuous' ? 'Show one page at a time' : 'Scroll pages continuously'}
+            aria-pressed={pageLayout === 'continuous'}
+          >
+            <Icon name="scroll" />
+          </button>
+          <button
             className={`route-icon-button ${pdfTheme === 'dark' ? 'active' : ''}`}
             onClick={togglePdfTheme}
             title={pdfTheme === 'dark' ? 'Use light PDF view' : 'Use dark PDF view'}
@@ -144,7 +153,7 @@ export default function Reader() {
             <Icon name={pdfTheme === 'dark' ? 'sun' : 'moon'} />
           </button>
           <button className={`route-icon-button ${assistantOpen ? 'active' : ''}`} onClick={toggleAssistant} title="Toggle assistant" aria-label="Toggle assistant" aria-pressed={assistantOpen}>
-            <Icon name="assistant" />
+            <Icon name={assistantOpen ? 'assistant-open' : 'assistant'} />
           </button>
         </div>
       </header>

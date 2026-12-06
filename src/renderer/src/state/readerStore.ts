@@ -9,6 +9,7 @@ import type {
   ChatThreadSummary,
   ChatThreadUpdate,
   DocumentInfo,
+  PageData,
   UiMessage,
 } from '@shared/ipc'
 import {
@@ -88,10 +89,15 @@ interface ReaderStore {
   activeThreadId: number
   activeThread: ChatThreadSummary | null
   doc: DocumentInfo | null
+  // the page in view: the one shown, or in continuous layout the one mid-viewport
   currentPage: number
-  pageImage: string
-  pageBlocks: BlockRow[]
+  // bumped by explicit navigation so the viewer scrolls to currentPage
+  pageJump: number
+  // pages loaded so far, by page number
+  pageData: Record<number, PageData>
 
+  // the selection lives on a single page
+  selectionPage: number
   selectedBlockIds: number[]
   selectionAnchorId: number
   selectedRegion: number[]
@@ -125,13 +131,14 @@ interface ReaderStore {
   startNewChat: (docId: number) => void
   loadPage: (number: number) => Promise<void>
   goToPage: (number: number) => void
+  setVisiblePage: (number: number) => void
   nextPage: () => void
   prevPage: () => void
   zoomIn: () => void
   zoomOut: () => void
   setZoom: (zoom: number) => void
-  selectBlock: (blockId: number, mods: { ctrl?: boolean; meta?: boolean; shift?: boolean }) => void
-  selectRegion: (payload: unknown) => void
+  selectBlock: (page: number, blockId: number, mods: { ctrl?: boolean; meta?: boolean; shift?: boolean }) => void
+  selectRegion: (page: number, payload: unknown) => void
   clearSelection: () => void
   readSelection: () => Promise<void>
   setScope: (scope: 'page' | 'document') => void
@@ -151,6 +158,7 @@ interface ReaderStore {
 }
 
 const clearedSelection = {
+  selectionPage: 0,
   selectedBlockIds: [] as number[],
   selectionAnchorId: 0,
   selectedRegion: [] as number[],
@@ -170,12 +178,26 @@ const clearedChip = {
   chipThumb: '',
 }
 
+const NO_BLOCKS: BlockRow[] = []
+// page:get requests in flight, keyed by document and page
+const pagesLoading = new Set<string>()
+
 // Invalidates in-flight thumbnail renders when the selection or chip changes underneath them.
 let thumbSeq = 0
 
 export const useReaderStore = create<ReaderStore>((set, get) => {
-  function applySelection(result: SelectionResult): void {
-    const { pageBlocks } = get()
+  function blocksOf(page: number): BlockRow[] {
+    return get().pageData[page]?.blocks ?? NO_BLOCKS
+  }
+
+  // The selection to extend when acting on `page`: one on another page starts over.
+  function selectionOn(page: number): { ids: number[]; anchorId: number } {
+    const { selectionPage, selectedBlockIds, selectionAnchorId } = get()
+    return selectionPage === page ? { ids: selectedBlockIds, anchorId: selectionAnchorId } : { ids: [], anchorId: 0 }
+  }
+
+  function applySelection(page: number, result: SelectionResult): void {
+    const pageBlocks = blocksOf(page)
     thumbSeq++
     const selectedBlockIds = normalizeSelection(pageBlocks, result.blockIds)
     const selected = pageBlocks.filter((block) => selectedBlockIds.includes(block.id))
@@ -185,6 +207,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
     }
     const selectedText = selectionText(pageBlocks, selectedBlockIds)
     set({
+      selectionPage: page,
       selectedRegion: [],
       selectedRegionPage: 0,
       selectedBlockIds,
@@ -196,7 +219,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
     // No extractable text means a figure/table; preview it in the chat panel.
     if (!selectedText.trim()) {
       const first = selected[0]
-      loadThumb(get().currentPage, [first.x0, first.y0, first.x1, first.y1])
+      loadThumb(page, [first.x0, first.y0, first.x1, first.y1])
     }
   }
 
@@ -220,8 +243,8 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
   }
 
   function figureLabel(): string {
-    const { selectedKind, currentPage } = get()
-    return `${selectedKind === 'table' ? 'Table' : 'Figure'} · page ${currentPage}`
+    const { selectedKind, selectionPage } = get()
+    return `${selectedKind === 'table' ? 'Table' : 'Figure'} · page ${selectionPage}`
   }
 
   async function sendMessage(question: string, mode: Mode, opts: SendOpts = {}): Promise<void> {
@@ -352,8 +375,8 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
     activeThread: null,
     doc: null,
     currentPage: 1,
-    pageImage: '',
-    pageBlocks: [],
+    pageJump: 0,
+    pageData: {},
     ...clearedSelection,
     speechMap: null,
     speechPage: 0,
@@ -397,6 +420,8 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
         activeThread,
         doc,
         currentPage: 1,
+        pageJump: get().pageJump + 1,
+        pageData: {},
         messages: history.map(displayRow),
         ai,
         aiProviders,
@@ -434,20 +459,31 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
     },
 
     loadPage: async (number) => {
-      const { documentId } = get()
+      const { documentId, pageData } = get()
+      const key = `${documentId}:${number}`
+      if (pageData[number] || pagesLoading.has(key)) return
+      pagesLoading.add(key)
       try {
         const page = await window.margin.invoke('page:get', { docId: documentId, number })
-        set({ pageImage: page.imageUrl, pageBlocks: page.blocks })
+        // loadReader may have reset the cache while this was in flight; only keep the same paper's pages
+        if (get().documentId === documentId) set((s) => ({ pageData: { ...s.pageData, [number]: page } }))
       } catch {
-        set({ pageImage: '', pageBlocks: [] })
+        // leave the page unloaded
+      } finally {
+        pagesLoading.delete(key)
       }
     },
 
     goToPage: (number) => {
-      const { currentPage, doc, loadPage } = get()
-      if (!doc || !Number.isInteger(number) || number < 1 || number > doc.pageCount || number === currentPage) return
-      set({ currentPage: number, ...clearedSelection })
+      const { doc, loadPage, pageJump } = get()
+      if (!doc || !Number.isInteger(number) || number < 1 || number > doc.pageCount) return
+      thumbSeq++
+      set({ currentPage: number, pageJump: pageJump + 1, ...clearedSelection })
       void loadPage(number)
+    },
+
+    setVisiblePage: (number) => {
+      if (number !== get().currentPage) set({ currentPage: number })
     },
 
     nextPage: () => {
@@ -474,30 +510,31 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
 
     setZoom: (zoom) => set({ zoom }),
 
-    selectBlock: (blockId, mods) => {
-      const { pageBlocks, selectedBlockIds, selectionAnchorId } = get()
-      applySelection(clickSelection(pageBlocks, selectedBlockIds, selectionAnchorId, blockId, mods))
+    selectBlock: (page, blockId, mods) => {
+      const { ids, anchorId } = selectionOn(page)
+      applySelection(page, clickSelection(blocksOf(page), ids, anchorId, blockId, mods))
     },
 
-    selectRegion: (payload) => {
+    selectRegion: (page, payload) => {
       const request = parseRegionPayload(payload)
       if (!request) return
       if (request.kind === 'region') {
         const region = [request.x0, request.y0, request.x1, request.y1]
         set({
+          selectionPage: page,
           selectedBlockIds: [],
           selectionAnchorId: 0,
           selectedText: '',
           selectedKind: '',
           selectedRegion: region,
-          selectedRegionPage: get().currentPage,
+          selectedRegionPage: page,
           selectionThumb: '',
         })
-        loadThumb(get().currentPage, region)
+        loadThumb(page, region)
         return
       }
-      const { pageBlocks, selectedBlockIds, selectionAnchorId } = get()
-      applySelection(regionSelection(pageBlocks, selectedBlockIds, selectionAnchorId, request.ids, request.additive))
+      const { ids, anchorId } = selectionOn(page)
+      applySelection(page, regionSelection(blocksOf(page), ids, anchorId, request.ids, request.additive))
     },
 
     clearSelection: () => {
@@ -506,17 +543,17 @@ export const useReaderStore = create<ReaderStore>((set, get) => {
     },
 
     readSelection: async () => {
-      const { documentId, currentPage, pageBlocks, selectedBlockIds } = get()
-      const selected = pageBlocks.filter((block) => selectedBlockIds.includes(block.id))
+      const { documentId, selectionPage, selectedBlockIds } = get()
+      const selected = blocksOf(selectionPage).filter((block) => selectedBlockIds.includes(block.id))
       // Without word boxes the sentence highlight falls back to whole blocks.
       const words = await window.margin
-        .invoke('page:words', { docId: documentId, number: currentPage })
+        .invoke('page:words', { docId: documentId, number: selectionPage })
         .catch(() => [])
       const now = get()
-      if (now.documentId !== documentId || now.currentPage !== currentPage || now.selectedBlockIds !== selectedBlockIds) return
+      if (now.documentId !== documentId || now.selectionPage !== selectionPage || now.selectedBlockIds !== selectedBlockIds) return
       const speechMap = pageSpeech(selected, words)
       if (!speechMap.text) return
-      set({ speechMap, speechPage: currentPage })
+      set({ speechMap, speechPage: selectionPage })
       void useTtsStore.getState().speak('selection', speechMap.text)
     },
     setScope: (scope) => set({ scope }),

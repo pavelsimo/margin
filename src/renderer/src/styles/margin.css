@@ -490,6 +490,20 @@ a.crumb:hover {
   border: 1px solid var(--m-border);
   border-radius: 10px;
   box-shadow: 0 2px 10px var(--m-shadow);
+  background: #fff;
+}
+
+/* Continuous layout: pages stack with a small gap; the last keeps room for the page nav. */
+.reader-viewer.continuous .reader-pdf-page {
+  margin: 16px auto;
+}
+
+.reader-viewer.continuous .reader-pdf-page:first-child {
+  margin-top: 32px;
+}
+
+.reader-viewer.continuous .reader-pdf-page:last-child {
+  margin-bottom: 90px;
 }
 
 .reader-pdf-page,

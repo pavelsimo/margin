@@ -101,6 +101,7 @@ describe('PrimarySidebar chat groups', () => {
         { title: 'Introduction', page: 1, children: [] },
         { title: 'Architecture', page: 3, children: [{ title: 'Attention', page: 4, children: [] }] },
       ],
+      pages: [],
     }
 
     const html = renderToStaticMarkup(

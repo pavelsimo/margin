@@ -8,7 +8,7 @@ const DRAG_THRESHOLD = 5
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 
-export function useBlockSelection(pageRef: React.RefObject<HTMLDivElement | null>) {
+export function useBlockSelection(pageRef: React.RefObject<HTMLDivElement | null>, pageNumber: number) {
   const suppressClick = useRef(false)
 
   useEffect(() => {
@@ -78,7 +78,7 @@ export function useBlockSelection(pageRef: React.RefObject<HTMLDivElement | null
         const bottom = Math.max(startY, endY)
         const { selectRegion } = useReaderStore.getState()
         if (exactRegion) {
-          selectRegion({
+          selectRegion(pageNumber, {
             kind: 'region',
             x0: (left - imageRect.left) / imageRect.width,
             y0: (top - imageRect.top) / imageRect.height,
@@ -95,7 +95,7 @@ export function useBlockSelection(pageRef: React.RefObject<HTMLDivElement | null
             })
             .map((block) => Number.parseInt((block as HTMLElement).dataset.blockId ?? '', 10))
             .filter(Number.isInteger)
-          selectRegion({ kind: 'blocks', ids, additive })
+          selectRegion(pageNumber, { kind: 'blocks', ids, additive })
         }
         suppressClick.current = true
         window.setTimeout(() => {
@@ -130,5 +130,5 @@ export function useBlockSelection(pageRef: React.RefObject<HTMLDivElement | null
       page.removeEventListener('click', onClick, true)
       page.removeEventListener('dragstart', onDragStart)
     }
-  }, [pageRef])
+  }, [pageRef, pageNumber])
 }

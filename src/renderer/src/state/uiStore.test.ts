@@ -8,6 +8,7 @@ import {
   steppedAppZoom,
   storedAppZoom,
   storedBoolean,
+  storedPageLayout,
   storedPdfTheme,
   useUiStore,
   visibleSidebarThreads,
@@ -61,6 +62,32 @@ describe('storedPdfTheme', () => {
     expect(setItem).toHaveBeenCalledWith('margin.pdfTheme', 'dark')
 
     useUiStore.setState({ pdfTheme: 'light' })
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('storedPageLayout', () => {
+  it('restores continuous scrolling', () => {
+    expect(storedPageLayout('continuous')).toBe('continuous')
+  })
+
+  it('defaults missing, single, and invalid values to one page at a time', () => {
+    expect(storedPageLayout(null)).toBe('single')
+    expect(storedPageLayout('single')).toBe('single')
+    expect(storedPageLayout('invalid')).toBe('single')
+  })
+
+  it('toggles and persists the page layout', () => {
+    const setItem = vi.fn()
+    vi.stubGlobal('window', { localStorage: { setItem } })
+    useUiStore.setState({ pageLayout: 'single' })
+
+    useUiStore.getState().togglePageLayout()
+
+    expect(useUiStore.getState().pageLayout).toBe('continuous')
+    expect(setItem).toHaveBeenCalledWith('margin.pageLayout', 'continuous')
+
+    useUiStore.setState({ pageLayout: 'single' })
     vi.unstubAllGlobals()
   })
 })

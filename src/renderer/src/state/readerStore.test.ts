@@ -14,6 +14,7 @@ const readyDocument: DocumentInfo = {
   failMessage: '',
   scanned: false,
   outline: [],
+  pages: [],
 }
 
 const thread: ChatThreadSummary = {
@@ -60,6 +61,8 @@ describe('reader navigation and zoom boundaries', () => {
       documentId: readyDocument.id,
       doc: readyDocument,
       currentPage: 1,
+      pageJump: 0,
+      pageData: {},
       selectedBlockIds: [10],
       selectionAnchorId: 10,
     })
@@ -68,9 +71,49 @@ describe('reader navigation and zoom boundaries', () => {
     await Promise.resolve()
 
     expect(useReaderStore.getState().currentPage).toBe(4)
+    expect(useReaderStore.getState().pageJump).toBe(1)
     expect(useReaderStore.getState().selectedBlockIds).toEqual([])
     expect(invoke).toHaveBeenCalledWith('page:get', { docId: readyDocument.id, number: 4 })
-    expect(useReaderStore.getState().pageImage).toBe('page-4.png')
+    expect(useReaderStore.getState().pageData[4].imageUrl).toBe('page-4.png')
+  })
+
+  it('asks the viewer to scroll again when jumping to the page already in view', () => {
+    const invoke = vi.fn().mockResolvedValue({ imageUrl: 'page-2.png', width: 612, height: 792, blocks: [] })
+    vi.stubGlobal('window', { margin: { invoke } })
+    useReaderStore.setState({ documentId: readyDocument.id, doc: readyDocument, currentPage: 2, pageJump: 0, pageData: {} })
+
+    useReaderStore.getState().goToPage(2)
+
+    expect(useReaderStore.getState().pageJump).toBe(1)
+  })
+
+  it('follows scrolling without clearing the selection or asking for a jump', () => {
+    useReaderStore.setState({
+      doc: readyDocument,
+      currentPage: 1,
+      pageJump: 0,
+      selectionPage: 1,
+      selectedBlockIds: [10],
+    })
+
+    useReaderStore.getState().setVisiblePage(2)
+
+    expect(useReaderStore.getState().currentPage).toBe(2)
+    expect(useReaderStore.getState().pageJump).toBe(0)
+    expect(useReaderStore.getState().selectedBlockIds).toEqual([10])
+  })
+
+  it('loads each page once', async () => {
+    const invoke = vi.fn().mockResolvedValue({ imageUrl: 'page-3.png', width: 612, height: 792, blocks: [] })
+    vi.stubGlobal('window', { margin: { invoke } })
+    useReaderStore.setState({ documentId: readyDocument.id, doc: readyDocument, pageData: {} })
+
+    const first = useReaderStore.getState().loadPage(3)
+    void useReaderStore.getState().loadPage(3)
+    await first
+    await useReaderStore.getState().loadPage(3)
+
+    expect(invoke).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -342,8 +385,10 @@ describe('selection thumbnail preview', () => {
   function seedStore(): void {
     useReaderStore.setState({
       documentId: 42,
-      currentPage: 3,
-      pageBlocks: [figureBlock],
+      // scrolled elsewhere: the selection's page, not the one in view, is what counts
+      currentPage: 1,
+      pageData: { 3: { imageUrl: '', width: 612, height: 792, blocks: [figureBlock] } },
+      selectionPage: 0,
       selectedBlockIds: [],
       selectionAnchorId: 0,
       selectedRegion: [],
@@ -370,7 +415,7 @@ describe('selection thumbnail preview', () => {
     vi.stubGlobal('window', { margin: { invoke } })
     seedStore()
 
-    useReaderStore.getState().selectBlock(1, {})
+    useReaderStore.getState().selectBlock(3, 1, {})
     expect(invoke).toHaveBeenCalledWith('page:renderRegion', {
       docId: 42,
       pageNumber: 3,
@@ -394,7 +439,7 @@ describe('selection thumbnail preview', () => {
     vi.stubGlobal('window', { margin: { invoke } })
     seedStore()
 
-    useReaderStore.getState().selectBlock(1, {})
+    useReaderStore.getState().selectBlock(3, 1, {})
     useReaderStore.getState().askSelection()
     expect(useReaderStore.getState().chipThumb).toBe('')
 
@@ -408,7 +453,7 @@ describe('selection thumbnail preview', () => {
     vi.stubGlobal('window', { margin: { invoke } })
     seedStore()
 
-    useReaderStore.getState().selectRegion({ kind: 'region', x0: 0.2, y0: 0.3, x1: 0.7, y1: 0.8 })
+    useReaderStore.getState().selectRegion(3, { kind: 'region', x0: 0.2, y0: 0.3, x1: 0.7, y1: 0.8 })
     expect(invoke).toHaveBeenCalledWith('page:renderRegion', {
       docId: 42,
       pageNumber: 3,
@@ -428,7 +473,7 @@ describe('selection thumbnail preview', () => {
     vi.stubGlobal('window', { margin: { invoke } })
     seedStore()
 
-    useReaderStore.getState().selectBlock(1, {})
+    useReaderStore.getState().selectBlock(3, 1, {})
     useReaderStore.getState().askSelection()
     useReaderStore.getState().clearChip()
 
@@ -442,11 +487,32 @@ describe('selection thumbnail preview', () => {
     const invoke = vi.fn().mockResolvedValue('data:image/png;base64,abc')
     vi.stubGlobal('window', { margin: { invoke } })
     seedStore()
-    useReaderStore.setState({ pageBlocks: [{ ...figureBlock, kind: 'text', text: 'Some paragraph.' }] })
+    useReaderStore.setState({
+      pageData: { 3: { imageUrl: '', width: 612, height: 792, blocks: [{ ...figureBlock, kind: 'text', text: 'Some paragraph.' }] } },
+    })
 
-    useReaderStore.getState().selectBlock(1, {})
+    useReaderStore.getState().selectBlock(3, 1, {})
     expect(invoke).not.toHaveBeenCalledWith('page:renderRegion', expect.anything())
     expect(useReaderStore.getState().selectionThumb).toBe('')
+  })
+
+  it('starts a new selection when a block on another page is added', () => {
+    vi.stubGlobal('window', { margin: { invoke: vi.fn() } })
+    seedStore()
+    const text = (id: number): BlockRow => ({ ...figureBlock, id, kind: 'text', text: `Block ${id}.` })
+    useReaderStore.setState({
+      pageData: {
+        3: { imageUrl: '', width: 612, height: 792, blocks: [text(1)] },
+        4: { imageUrl: '', width: 612, height: 792, blocks: [text(2)] },
+      },
+    })
+
+    useReaderStore.getState().selectBlock(3, 1, {})
+    useReaderStore.getState().selectBlock(4, 2, { ctrl: true })
+
+    expect(useReaderStore.getState().selectionPage).toBe(4)
+    expect(useReaderStore.getState().selectedBlockIds).toEqual([2])
+    expect(useReaderStore.getState().selectedText).toBe('Block 2.')
   })
 })
 

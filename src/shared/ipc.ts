@@ -27,6 +27,12 @@ export interface DocumentInfo {
   failMessage: string
   scanned: boolean
   outline: PdfOutlineItem[]
+  pages: PageSize[] // PDF points, in page order
+}
+
+export interface PageSize {
+  width: number
+  height: number
 }
 
 export interface PdfOutlineItem {

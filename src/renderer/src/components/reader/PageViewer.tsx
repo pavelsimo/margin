@@ -1,130 +1,136 @@
-import { useLayoutEffect, useRef } from 'react'
-import { BASE_PAGE_WIDTH, MODE_LABELS, type Mode } from '@shared/constants'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BASE_PAGE_WIDTH } from '@shared/constants'
 import { useReaderStore } from '../../state/readerStore'
 import { useUiStore } from '../../state/uiStore'
-import { ttsAvailable, useTtsStore } from '../../state/ttsStore'
-import { sentenceRects } from '../../lib/pageSpeech'
-import { useBlockSelection } from '../../hooks/useBlockSelection'
 import { openingZoomForWidth } from '../../lib/zoom'
+import PdfPage from './PdfPage'
 
-function pct(value: number): string {
-  return `${(value * 100).toFixed(2)}%`
-}
+// Space left above a page that navigation scrolls to.
+const JUMP_GAP = 16
 
-function SelectionToolbar() {
-  const store = useReaderStore()
-  const setAssistantOpen = useUiStore((state) => state.setAssistantOpen)
-  const tts = useTtsStore()
-  const reading = tts.activeSource === 'selection'
-  // Regions and figures have no text to read.
-  const canRead = ttsAvailable(tts.status) && Boolean(store.selectedText.trim())
-  const hasRegion = store.selectedRegion.length === 4
-  const selected = store.pageBlocks.filter((b) => store.selectedBlockIds.includes(b.id))
-  const left = hasRegion ? store.selectedRegion[0] : selected.length ? Math.min(...selected.map((b) => b.x0)) : 0
-  const top = hasRegion ? store.selectedRegion[1] : selected.length ? Math.min(...selected.map((b) => b.y0)) : 0
-  return (
-    <div
-      className="reader-selection-toolbar"
-      style={{ left: pct(left), top: pct(top) }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {hasRegion ? (
-        <span className="sel-info">Region · page {store.selectedRegionPage}</span>
-      ) : (
-        store.selectedBlockIds.length > 1 && <span className="sel-info">{store.selectedBlockIds.length} blocks</span>
-      )}
-      <button className="ask-btn" onClick={() => { store.askSelection(); setAssistantOpen(true) }}>
-        ✦ Ask
-      </button>
-      <span className="divider" />
-      {(['explain', 'summarize', 'eli12'] as Mode[]).map((mode) => (
-        <button key={mode} className="mode-btn" onClick={() => { store.runMode(mode); setAssistantOpen(true) }}>
-          {MODE_LABELS[mode]}
-        </button>
-      ))}
-      {canRead && (
-        <>
-          <span className="divider" />
-          <button
-            className="mode-btn"
-            aria-pressed={reading}
-            onClick={() => (reading ? tts.stop() : void store.readSelection())}
-          >
-            {reading ? 'Stop reading' : 'Read aloud'}
-          </button>
-        </>
-      )}
-    </div>
-  )
+function pageElement(viewer: HTMLElement, number: number): HTMLElement | null {
+  return viewer.querySelector<HTMLElement>(`.reader-pdf-page[data-page="${number}"]`)
 }
 
 export default function PageViewer() {
-  const store = useReaderStore()
-  const pdfTheme = useUiStore((state) => state.pdfTheme)
-  const spokenSentence = useTtsStore((state) => (state.activeSource === 'selection' ? state.sentence : null))
+  const documentId = useReaderStore((state) => state.documentId)
+  const pageCount = useReaderStore((state) => state.doc?.pageCount ?? 0)
+  const currentPage = useReaderStore((state) => state.currentPage)
+  const pageJump = useReaderStore((state) => state.pageJump)
+  const zoom = useReaderStore((state) => state.zoom)
+  const setZoom = useReaderStore((state) => state.setZoom)
+  const continuous = useUiStore((state) => state.pageLayout === 'continuous')
   const viewerRef = useRef<HTMLDivElement>(null)
-  const pageRef = useRef<HTMLDivElement>(null)
-  useBlockSelection(pageRef)
+  // Continuous layout: pages in or near the viewport, the only ones that load and render.
+  const [nearPages, setNearPages] = useState<ReadonlySet<number>>(new Set())
+  // Continuous layout: where the viewport top sits, as a fraction of a page's height, to survive zoom.
+  const anchorRef = useRef({ page: 1, fraction: 0 })
+  // The scroll offset navigation last set, whose scroll event must not move currentPage.
+  const jumpTopRef = useRef(-1)
 
   useLayoutEffect(() => {
     const viewer = viewerRef.current
     if (!viewer) return
     const style = window.getComputedStyle(viewer)
     const horizontalPadding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight)
-    store.setZoom(openingZoomForWidth(viewer.clientWidth - horizontalPadding))
-  }, [store.documentId, store.setZoom])
+    setZoom(openingZoomForWidth(viewer.clientWidth - horizontalPadding))
+  }, [documentId, setZoom])
 
-  const hasRegion = store.selectedRegion.length === 4
-  const hasSelection = store.selectedBlockIds.length > 0 || hasRegion
-  const width = Math.floor((BASE_PAGE_WIDTH * store.zoom) / 100)
-  // The sentence being read aloud, while its page is the one on screen.
-  const spokenRects = spokenSentence && store.speechMap && store.speechPage === store.currentPage
-    ? sentenceRects(store.speechMap, spokenSentence)
-    : []
+  // Zoom resizes every page; keep the same spot of the same page at the top.
+  useLayoutEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer || !continuous) return
+    const { page, fraction } = anchorRef.current
+    const element = pageElement(viewer, page)
+    if (!element) return
+    viewer.scrollTop = element.offsetTop + fraction * element.offsetHeight
+    jumpTopRef.current = viewer.scrollTop
+  }, [zoom, continuous])
+
+  // Navigation (page buttons, shortcuts, outline, opening a paper, switching layout) shows the page from its top.
+  useLayoutEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer) return
+    const page = useReaderStore.getState().currentPage
+    const element = continuous ? pageElement(viewer, page) : null
+    viewer.scrollTop = element ? element.offsetTop - JUMP_GAP : 0
+    jumpTopRef.current = viewer.scrollTop
+    if (element) anchorRef.current = { page, fraction: (viewer.scrollTop - element.offsetTop) / element.offsetHeight }
+  }, [pageJump, continuous, documentId])
+
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer || !continuous) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setNearPages((previous) => {
+          const next = new Set(previous)
+          for (const entry of entries) {
+            const number = Number((entry.target as HTMLElement).dataset.page)
+            if (entry.isIntersecting) next.add(number)
+            else next.delete(number)
+          }
+          return next
+        })
+      },
+      { root: viewer, rootMargin: '100% 0px' },
+    )
+    viewer.querySelectorAll('.reader-pdf-page').forEach((page) => observer.observe(page))
+    return () => {
+      observer.disconnect()
+      setNearPages(new Set())
+    }
+  }, [continuous, documentId, pageCount])
+
+  // Scrolling moves currentPage to the page under the middle of the viewport.
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer || !continuous) return
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const top = viewer.scrollTop
+      const middle = top + viewer.clientHeight / 2
+      const pages = viewer.querySelectorAll<HTMLElement>('.reader-pdf-page')
+      let atTop: HTMLElement | null = null
+      let atMiddle: HTMLElement | null = null
+      for (const page of pages) {
+        const bottom = page.offsetTop + page.offsetHeight
+        if (!atTop && bottom > top) atTop = page
+        if (bottom >= middle) {
+          atMiddle = page
+          break
+        }
+      }
+      if (atTop) {
+        anchorRef.current = { page: Number(atTop.dataset.page), fraction: (top - atTop.offsetTop) / atTop.offsetHeight }
+      }
+      if (top === jumpTopRef.current) return
+      jumpTopRef.current = -1
+      const visible = atMiddle ?? pages[pages.length - 1]
+      if (visible) useReaderStore.getState().setVisiblePage(Number(visible.dataset.page))
+    }
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    viewer.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      viewer.removeEventListener('scroll', onScroll)
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [continuous])
+
+  const width = Math.floor((BASE_PAGE_WIDTH * zoom) / 100)
 
   return (
-    <div ref={viewerRef} className="reader-viewer">
-      <div ref={pageRef} className={`reader-pdf-page ${pdfTheme === 'dark' ? 'pdf-dark' : ''}`} style={{ width }} onClick={store.clearSelection}>
-        {store.pageImage && <img src={store.pageImage} draggable={false} alt="" />}
-        {store.pageBlocks.map((b) => (
-          <div
-            key={b.id}
-            className={`reader-block ${store.selectedBlockIds.includes(b.id) ? 'selected' : ''}`}
-            data-block-id={b.id}
-            data-block-kind={b.kind}
-            style={{
-              left: pct(b.x0),
-              top: pct(b.y0),
-              width: pct(b.x1 - b.x0),
-              height: pct(b.y1 - b.y0),
-            }}
-            onClick={(e) => {
-              e.stopPropagation()
-              store.selectBlock(b.id, { ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey })
-            }}
-          />
-        ))}
-        {hasRegion && (
-          <div
-            className="region-highlight"
-            style={{
-              left: pct(store.selectedRegion[0]),
-              top: pct(store.selectedRegion[1]),
-              width: pct(store.selectedRegion[2] - store.selectedRegion[0]),
-              height: pct(store.selectedRegion[3] - store.selectedRegion[1]),
-            }}
-          />
-        )}
-        {spokenRects.map(([x0, y0, x1, y1], index) => (
-          <div
-            key={index}
-            className="reader-speech-highlight"
-            style={{ left: pct(x0), top: pct(y0), width: pct(x1 - x0), height: pct(y1 - y0) }}
-          />
-        ))}
-        <div className="reader-selection-marquee" />
-        {hasSelection && <SelectionToolbar />}
-      </div>
+    <div ref={viewerRef} className={`reader-viewer ${continuous ? 'continuous' : ''}`}>
+      {continuous ? (
+        Array.from({ length: pageCount }, (_, index) => index + 1).map((number) => (
+          <PdfPage key={number} number={number} width={width} active={number === currentPage || nearPages.has(number)} />
+        ))
+      ) : (
+        <PdfPage key={currentPage} number={currentPage} width={width} active />
+      )}
     </div>
   )
 }

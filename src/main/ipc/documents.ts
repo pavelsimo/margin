@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import type { BlockRow, DocumentRow, PageRow } from '@shared/models'
-import type { DocumentInfo, PageData, PageWord } from '@shared/ipc'
+import type { DocumentInfo, PageData, PageSize, PageWord } from '@shared/ipc'
 import { db, USER_ID } from '../db'
 import { pageImageUrl } from '../protocol'
 import { resolvePdf } from '../paths'
@@ -39,6 +39,7 @@ function getDocument(docId: number): DocumentInfo {
     failMessage: error?.message ?? '',
     scanned: doc.page_count > 0 && looksScanned(docId),
     outline: doc.page_count > 0 ? extractOutline(resolvePdf(doc.pdf_path)) : [],
+    pages: db.prepare('SELECT width, height FROM page WHERE document_id = ? ORDER BY number').all(docId) as PageSize[],
   }
 }
 
